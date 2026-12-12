@@ -1,6 +1,6 @@
 // Browser-native camera -> one PC only. No recording, microphone or JavaScript frame conversion.
 class PhoneCameraSender {
-  constructor(hooks) {this.hooks=hooks;this.revision=0;this.stream=null;this.facing='user';}
+  constructor(hooks) {this.hooks=hooks;this.revision=0;this.stream=null;this.facing='user';this.rotation=0;}
   start(pairing) {
     this.stop();const revision=this.revision;this.pairing=pairing;this.options=PhoneCameraProtocol.options();
     this.hooks.status?.('connecting','Conectando ao seu PC…');
@@ -16,7 +16,7 @@ class PhoneCameraSender {
             this.challenged=true;const proof=await PhoneCameraProtocol.proof(pairing.secret,data.nonce,peer.id,pairing.session);
             if(this.revision===revision&&connection.open)connection.send({type:'proof',proof});
           }
-          if(data?.type==='accepted'&&!this.accepted){this.accepted=true;this.options=PhoneCameraProtocol.options(data.options);await this.capture(revision);}
+          if(data?.type==='accepted'&&!this.accepted){this.accepted=true;this.supportsRotation=data.orientation===1;this.hooks.features?.({rotation:this.supportsRotation});this.options=PhoneCameraProtocol.options(data.options);await this.capture(revision);}
           if(data?.type==='settings'&&this.accepted)await this.configure(data.options);
           if(data?.type==='stop')this.fail('O Veyne encerrou a conexão. Escaneie um novo QR code para usar novamente.');
         }catch(error){if(this.revision===revision)this.fail(this.message(error));}
@@ -48,7 +48,7 @@ class PhoneCameraSender {
       if(state==='disconnected'){clearTimeout(this.disconnectTimer);this.disconnectTimer=setTimeout(close,10000);}
     });
     stream.getVideoTracks()[0].addEventListener('ended',()=>{if(this.revision===revision&&this.stream===stream)this.fail('A câmera foi interrompida. Gere outro QR code no PC.');},{once:true});
-    this.reportFormat();void this.tune();
+    this.reportFormat();void this.tune();void this.preferRequestedFps(stream);
   }
   async tune() {
     try{const sender=this.call?.peerConnection?.getSenders().find(item=>item.track?.kind==='video'),parameters=sender?.getParameters();if(!parameters?.encodings?.length)return;
@@ -61,6 +61,16 @@ class PhoneCameraSender {
     const revision=this.revision,previous=this.options;this.options=PhoneCameraProtocol.options(options);
     try{if(this.stream)await this.stream.getVideoTracks()[0].applyConstraints(this.constraints().video);if(this.revision!==revision)return;await this.tune();this.reportFormat();}
     catch{if(this.revision===revision){this.options=previous;this.control?.send({type:'camera-error'});this.reportFormat();}}
+  }
+  async preferRequestedFps(stream) {
+    const track=stream?.getVideoTracks()[0],requested={...this.options},revision=this.revision;
+    if(!track||requested.fps!==60||!track.getCapabilities)return;
+    let current,maximum;try{current=track.getSettings().frameRate;maximum=track.getCapabilities().frameRate?.max;}catch{return;}
+    if(!(current>0&&current<59&&maximum>=60))return;
+    try{await track.applyConstraints({...this.constraints().video,frameRate:{exact:60}});}catch{}
+    if(this.revision!==revision||this.stream!==stream)return;
+    if(this.options.fps!==requested.fps||this.options.quality!==requested.quality)await this.configure(this.options);
+    else this.reportFormat();
   }
   async flip() {
     if(!this.stream||this.switching)return;
@@ -76,17 +86,18 @@ class PhoneCameraSender {
       if(!sender)throw Error('Conexão encerrada.');await sender.replaceTrack(track);
       if(this.revision!==revision){stream.getTracks().forEach(track=>track.stop());return;}
       track.addEventListener('ended',()=>{if(this.revision===revision&&this.stream===stream)this.fail('A câmera foi interrompida. Gere outro QR code.');},{once:true});
-      this.hooks.stream?.(stream,this.facing);this.reportFormat();
+      this.hooks.stream?.(stream,this.facing);this.reportFormat();void this.preferRequestedFps(stream);
     }catch(error){if(this.revision===revision)this.fail(this.message(error));}finally{this.switching=false;}
   }
-  reportFormat() {if(!this.stream)return;const format=PhoneCameraProtocol.format(this.stream.getVideoTracks()[0].getSettings());if(this.control?.open)this.control.send({type:'format',...format});this.hooks.format?.(format);}
+  rotate() {if(!this.stream||!this.supportsRotation)return;this.rotation=(this.rotation+90)%360;this.reportFormat();}
+  reportFormat() {if(!this.stream)return;const format=PhoneCameraProtocol.format({...this.stream.getVideoTracks()[0].getSettings(),rotation:this.rotation});if(this.control?.open)this.control.send({type:'format',...format});this.hooks.format?.(format);}
   message(error) {return error?.name==='NotAllowedError'?'Permita o acesso à câmera nas configurações deste navegador e escaneie um QR code novo.':error?.name==='NotFoundError'?'Nenhuma câmera foi encontrada neste aparelho.':error?.name==='OverconstrainedError'?'A câmera não suporta esse formato. Escolha outra qualidade no PC.':error?.message||'Não foi possível abrir a câmera.';}
   fail(message) {this.stop();this.hooks.status?.('error',message);}
   stop() {
     ++this.revision;clearTimeout(this.timer);clearTimeout(this.disconnectTimer);
     try{if(this.control?.open)this.control.send({type:'stop'});}catch{}
     this.stream?.getTracks().forEach(track=>track.stop());this.call?.close();this.control?.close();this.peer?.destroy();
-    this.stream=null;this.peer=null;this.call=null;this.control=null;this.accepted=false;this.challenged=false;this.hooks.stream?.(null);
+    this.stream=null;this.peer=null;this.call=null;this.control=null;this.accepted=false;this.challenged=false;this.supportsRotation=false;this.rotation=0;this.hooks.stream?.(null);this.hooks.features?.({rotation:false});
   }
 }
 globalThis.PhoneCameraSender=PhoneCameraSender;

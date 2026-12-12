@@ -1,0 +1,4 @@
+/* Native video compositing only. Quarter turns swap the box, keeping every pixel visible. */
+.camera-surface{container-type:size}
+.camera-surface[data-rotation]:not([data-rotation="0"])>video{position:absolute;left:50%;top:50%;width:100%;height:100%;object-fit:contain;transform:translate(-50%,-50%) rotate(var(--camera-turn)) scaleX(var(--camera-mirror,1));transform-origin:center}
+.camera-surface[data-quarter-turn="true"]>video{width:100cqh!important;height:100cqw!important}
