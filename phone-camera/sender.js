@@ -16,7 +16,7 @@ class PhoneCameraSender {
             this.challenged=true;const proof=await PhoneCameraProtocol.proof(pairing.secret,data.nonce,peer.id,pairing.session);
             if(this.revision===revision&&connection.open)connection.send({type:'proof',proof});
           }
-          if(data?.type==='accepted'&&!this.accepted){this.accepted=true;this.supportsRotation=data.orientation===1;this.hooks.features?.({rotation:this.supportsRotation});this.options=PhoneCameraProtocol.options(data.options);await this.capture(revision);}
+          if(data?.type==='accepted'&&!this.accepted){this.accepted=true;this.supportsRotation=data.orientation===1&&typeof PhoneCameraProtocol.rotation==='function';this.hooks.features?.({rotation:this.supportsRotation});this.options=PhoneCameraProtocol.options(data.options);await this.capture(revision);}
           if(data?.type==='settings'&&this.accepted)await this.configure(data.options);
           if(data?.type==='stop')this.fail('O Veyne encerrou a conexão. Escaneie um novo QR code para usar novamente.');
         }catch(error){if(this.revision===revision)this.fail(this.message(error));}
