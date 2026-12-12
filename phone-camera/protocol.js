@@ -1,7 +1,7 @@
 // Shared by the HTTPS mobile page and desktop. Pairing secrets stay in the URL fragment.
 const PhoneCameraProtocol = {
   version: 1,
-  pageURL: 'https://xitoszz246-sketch.github.io/zencord-downloads/phone-camera/',
+  pageURL: 'https://xitoszz246-sketch.github.io/zencord-downloads/phone-camera/?v=2',
   options(value) {
     return {quality:[720,1080,1440].includes(Number(value?.quality))?Number(value.quality):720,
       fps:[30,60].includes(Number(value?.fps))?Number(value.fps):60};
